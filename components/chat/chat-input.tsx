@@ -4,7 +4,7 @@ import { useRef, useState } from "react"
 import { Mic, RotateCcw, SendHorizontal, Smile } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-const QUICK_EMOJIS = ["👍", "🙏", "😊", "👋", "🚚", "🏗️", "✅", "📍"]
+const QUICK_EMOJIS = ["👍", "😊", "👋", "🥗", "🥪", "🍰", "🥤", "✅"]
 
 type ChatInputProps = {
   disabled: boolean

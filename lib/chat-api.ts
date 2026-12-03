@@ -2,29 +2,41 @@ import type {
   BotReply,
   ChatButton,
   ContactCardData,
+  KitchenOrder,
+  KitchenStatus,
   LocationCardData,
+  OrdersResponse,
+  PaymentCardData,
   TokenUsage,
 } from "@/lib/chat-types"
 
-export const API_BASE_URL = "https://cci-srl-back-production.up.railway.app"
-export const API_URL = API_BASE_URL.replace(/\/+$/, "")
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+).replace(/\/+$/, "")
 
-const SESSION_STORAGE_KEY = "cci-chat-session-id"
+const SESSION_STORAGE_KEY = "limon-y-sal-session-id"
+export const PAYMENT_CHANNEL_NAME = "limon-y-sal-payments"
 
-// Estimación de respaldo en USD por millón de tokens
 const INPUT_PRICE_PER_MILLION = 0.15
 const OUTPUT_PRICE_PER_MILLION = 0.6
 
 export const COMPANY = {
-  name: "CCI Hormigón Elaborado",
-  category: "Planta de Hormigón Elaborado y Servicio de Bombeo",
-  hours:
-    "Lunes a Viernes de 8 a 12hs y de 15 a 18.30hs. Sábados de 8 a 12Hs. Te responderemos a la brevedad.",
-  phoneDisplay: "+54 9 280 455-0318",
-  phoneDigits: "5492804550318",
-  address: "Puerto Madryn, Chubut",
+  name: "Limón y Sal Viandas",
+  category: "Viandas caseras, ensaladas, tartas, sándwiches y pastelería",
+  hours: "Modo Demo activo: podés encargar para retirar o con envío en cualquier horario.",
+  phoneDisplay: "+54 9 280 400-0000",
+  phoneDigits: "5492804000000",
+  address: "España 187",
   lat: -42.7692,
   lng: -65.0385,
+}
+
+export function formatArs(amount: number): string {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  }).format(amount)
 }
 
 export function getSessionId(): string {
@@ -78,13 +90,13 @@ function parseContactCard(raw: unknown): ContactCardData | undefined {
     name:
       asString(data.formatted_name) ??
       asString(data.name) ??
-      "Asesor Comercial - CCI Hormigón Elaborado",
+      "Atención al Cliente - Limón y Sal Viandas",
     phone: asString(data.phone) ?? COMPANY.phoneDisplay,
     role:
       asString(data.department) ??
       asString(data.role) ??
       asString(data.title) ??
-      "Ventas y Cotizaciones",
+      "Pedidos y Atención al Cliente",
     hours:
       asString(data.office_hours) ??
       asString(data.hours) ??
@@ -103,6 +115,28 @@ function parseLocationCard(raw: unknown): LocationCardData | undefined {
     address: asString(data.address) ?? COMPANY.address,
     lat: lat || COMPANY.lat,
     lng: lng || COMPANY.lng,
+  }
+}
+
+function parsePaymentCard(raw: unknown): PaymentCardData | undefined {
+  if (!isRecord(raw)) return undefined
+  const orderId = asString(raw.order_id) ?? asString(raw.orderId)
+  if (!orderId) return undefined
+  const totalArs = asNumber(raw.total_ars ?? raw.totalArs)
+  const orderCode = asString(raw.order_code) ?? asString(raw.orderCode) ?? orderId.slice(0, 6)
+  const checkoutPath =
+    asString(raw.checkout_path) ?? asString(raw.checkoutPath) ?? `/pago/${orderId}`
+  const checkoutUrl = asString(raw.checkout_url) ?? asString(raw.checkoutUrl) ?? checkoutPath
+  const status = raw.payment_status === "paid" ? "paid" : "pending_payment"
+
+  return {
+    orderId,
+    orderCode,
+    totalArs,
+    paymentStatus: status,
+    checkoutPath,
+    checkoutUrl,
+    label: asString(raw.label) ?? `Pagar ${formatArs(totalArs)} (Demo)`,
   }
 }
 
@@ -152,8 +186,9 @@ function parseMessage(raw: UnknownRecord): BotReply["messages"][number] | null {
   const buttons = parseButtons(raw.buttons ?? raw.suggested_buttons)
   const contactCard = parseContactCard(raw.contact_card)
   const locationCard = parseLocationCard(raw.location_card)
-  if (!text && !buttons && !contactCard && !locationCard) return null
-  return { text, buttons, contactCard, locationCard }
+  const paymentCard = parsePaymentCard(raw.payment_card)
+  if (!text && !buttons && !contactCard && !locationCard && !paymentCard) return null
+  return { text, buttons, contactCard, locationCard, paymentCard }
 }
 
 export function parseBotReply(data: unknown): BotReply {
@@ -201,4 +236,48 @@ export async function resetChatSession(sessionId: string): Promise<void> {
   } catch {
     // Ignorar error de red al reiniciar localmente
   }
+}
+
+export async function fetchOrders(includeUnpaid = false): Promise<OrdersResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/orders?include_unpaid=${includeUnpaid ? "true" : "false"}`,
+    { cache: "no-store" },
+  )
+  if (!res.ok) throw new Error(`Error al cargar pedidos (${res.status})`)
+  return res.json()
+}
+
+export async function fetchOrderById(orderId: string): Promise<KitchenOrder> {
+  const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+    cache: "no-store",
+  })
+  if (!res.ok) throw new Error(`Pedido no encontrado (${res.status})`)
+  return res.json()
+}
+
+export async function confirmOrderPayment(
+  orderId: string,
+): Promise<{ status: string; message: string; order: KitchenOrder }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/confirm-payment`,
+    { method: "POST" },
+  )
+  if (!res.ok) throw new Error(`No se pudo confirmar el pago (${res.status})`)
+  return res.json()
+}
+
+export async function updateOrderKitchenStatus(
+  orderId: string,
+  kitchenStatus: KitchenStatus,
+): Promise<KitchenOrder> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/status`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kitchen_status: kitchenStatus }),
+    },
+  )
+  if (!res.ok) throw new Error(`No se pudo actualizar el estado (${res.status})`)
+  return res.json()
 }

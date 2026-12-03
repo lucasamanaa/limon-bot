@@ -1,8 +1,9 @@
-import { Activity, Building2, Clock, MapPin, MessageCircle, Phone } from "lucide-react"
+import Link from "next/link"
+import { Activity, Building2, ChefHat, Clock, MapPin, Phone } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { COMPANY } from "@/lib/chat-api"
 import type { TokenUsage } from "@/lib/chat-types"
-import { CciLogo } from "./cci-logo"
+import { BrandLogo } from "./brand-logo"
 import { VerifiedBadge } from "./verified-badge"
 
 type BusinessInfoSheetProps = {
@@ -76,26 +77,26 @@ export function BusinessInfoSheet({ open, onOpenChange, usage, requestCount }: B
         className="w-full gap-0 overflow-y-auto border-l border-white/5 bg-[#111b21] p-0 text-[#e9edef] sm:max-w-md [&_[data-slot=sheet-close]]:text-[#aebac1] [&_[data-slot=sheet-close]]:hover:bg-white/10 [&_[data-slot=sheet-close]]:hover:text-[#e9edef]"
       >
         <SheetHeader className="flex h-[59px] shrink-0 justify-center bg-[#202c33] px-6 py-0">
-          <SheetTitle className="text-base font-normal text-[#e9edef]">Información de la empresa</SheetTitle>
-          <SheetDescription className="sr-only">Datos de contacto, horarios y telemetría de la demo</SheetDescription>
+          <SheetTitle className="text-base font-normal text-[#e9edef]">Información del local</SheetTitle>
+          <SheetDescription className="sr-only">Datos de Limón y Sal Viandas y telemetría de la demo</SheetDescription>
         </SheetHeader>
 
         <div className="flex flex-col items-center bg-[#111b21] px-6 pt-7 pb-6 text-center">
-          <CciLogo variant="profile" label="Logo de CCI Hormigón Elaborado" />
+          <BrandLogo variant="profile" label="Logo de Limón y Sal Viandas" />
           <div className="mt-4 flex items-center gap-1.5">
             <h2 className="text-2xl text-[#e9edef]">{COMPANY.name}</h2>
             <VerifiedBadge className="size-5" />
           </div>
           <p className="mt-1 text-sm text-[#8696a0]">Cuenta de empresa oficial</p>
-          <a
-            href={`https://wa.me/${COMPANY.phoneDigits}`}
+          <Link
+            href="/admin"
             target="_blank"
             rel="noopener noreferrer"
             className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#00a884] px-5 py-2 text-sm font-medium text-[#111b21] transition-colors hover:bg-[#06cf9c]"
           >
-            <MessageCircle className="size-4" aria-hidden="true" />
-            Abrir en WhatsApp
-          </a>
+            <ChefHat className="size-4" aria-hidden="true" />
+            Abrir Panel de Cocina
+          </Link>
         </div>
 
         <div className="my-2 h-2 bg-[#0b141a]" aria-hidden="true" />
@@ -104,16 +105,14 @@ export function BusinessInfoSheet({ open, onOpenChange, usage, requestCount }: B
           <InfoRow icon={Building2} label="Rubro">
             {COMPANY.category}
           </InfoRow>
-          <InfoRow icon={Clock} label="Horarios de Oficina">
+          <InfoRow icon={Clock} label="Horarios">
             {COMPANY.hours}
           </InfoRow>
-          <InfoRow icon={Phone} label="Teléfono / WhatsApp">
-            <a href={`https://wa.me/${COMPANY.phoneDigits}`} target="_blank" rel="noopener noreferrer" className="text-[#53bdeb] hover:underline">
-              {COMPANY.phoneDisplay}
-            </a>
-          </InfoRow>
-          <InfoRow icon={MapPin} label="Dirección">
+          <InfoRow icon={MapPin} label="Dirección (Retiro en local)">
             {COMPANY.address}
+          </InfoRow>
+          <InfoRow icon={Phone} label="WhatsApp del local">
+            {COMPANY.phoneDisplay}
           </InfoRow>
         </div>
 

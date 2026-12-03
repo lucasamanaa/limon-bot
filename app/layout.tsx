@@ -3,10 +3,9 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'CCI Hormigón Elaborado | Atención por WhatsApp',
+  title: 'Limón y Sal Viandas | Pedidos por WhatsApp',
   description:
-    'Chateá con CCI Hormigón Elaborado: planta de hormigón elaborado y servicio de bombeo en Puerto Madryn, Chubut.',
-  generator: 'v0.app',
+    'Pedí tus viandas del día, ensaladas, tartas, sándwiches y cosas dulces en Limón y Sal Viandas (España 187).',
   icons: {
     icon: [
       {

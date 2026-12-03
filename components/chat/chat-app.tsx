@@ -3,11 +3,18 @@
 import { useEffect, useRef, useState } from "react"
 import { Lock } from "lucide-react"
 import type { ChatButton, ChatMessage, TokenUsage } from "@/lib/chat-types"
+import {
+  formatArs,
+  getSessionId,
+  PAYMENT_CHANNEL_NAME,
+  resetChatSession,
+  resetSessionId,
+  sendChatMessage,
+} from "@/lib/chat-api"
 import { BusinessInfoSheet } from "./business-info-sheet"
 import { ChatHeader } from "./chat-header"
 import { ChatInput } from "./chat-input"
 import { MessageBubble, TypingBubble } from "./message-bubble"
-import { getSessionId, resetChatSession, resetSessionId, sendChatMessage } from "@/lib/chat-api"
 
 const EMPTY_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0 }
 
@@ -16,7 +23,13 @@ function createWelcomeMessage(): ChatMessage {
     id: crypto.randomUUID(),
     role: "bot",
     createdAt: Date.now(),
-    text: "Bienvenido a *CCI Hormigón Elaborado*. Soy el asistente virtual de la empresa, ¿en qué puedo ayudarle hoy?",
+    text: "¡Hola! 👋 Bienvenido a *Limón y Sal Viandas* (España 187). Soy tu asistente de pedidos.\n\nContamos con dos *Menús del Día*, además de *ensaladas, tartas, sándwiches, pan de molde, cosas dulces y bebidas*. ¿Cómo querés empezar?",
+    buttons: [
+      { id: "opt_menu_dia", title: "🍽️ Ver Menú 1 y Menú 2" },
+      { id: "opt_ensaladas_tartas", title: "🥗 Ensaladas y Tartas" },
+      { id: "opt_sandwiches_dulces", title: "🥪 Sándwiches y Dulces" },
+      { id: "opt_ubicacion", title: "📍 Ubicación del local" },
+    ],
   }
 }
 
@@ -33,6 +46,28 @@ export function ChatApp() {
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [messages, isTyping])
+
+  // Escuchar confirmación de pago desde la pestaña /pago/[orderId]
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return
+    const channel = new BroadcastChannel(PAYMENT_CHANNEL_NAME)
+    channel.onmessage = (event) => {
+      const payload = event.data
+      if (!payload || payload.type !== "PAYMENT_CONFIRMED") return
+      if (payload.sessionId && payload.sessionId !== getSessionId()) return
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: "bot",
+          createdAt: Date.now(),
+          text: `✅ *¡Pago acreditado!* Confirmamos tu pedido *${payload.orderCode}* por *${formatArs(payload.totalArs)}*.\n\nYa ingresó a nuestra cocina para prepararlo. Si necesitás consultar el estado más tarde o encargar algo más, escribime por acá.`,
+        },
+      ])
+    }
+    return () => channel.close()
+  }, [])
 
   const send = async (text: string, buttonId: string | null = null) => {
     if (isTyping) return
@@ -102,13 +137,13 @@ export function ChatApp() {
           ref={scrollRef}
           className="relative h-full overflow-y-auto pb-4 [scrollbar-color:#374045_transparent] [scrollbar-width:thin]"
           role="log"
-          aria-label="Conversación con CCI Hormigón Elaborado"
+          aria-label="Conversación con Limón y Sal Viandas"
         >
           <div className="flex flex-col items-center gap-2 px-4 pt-4 pb-2">
             <span className="rounded-lg bg-[#182229] px-3 py-1.5 text-[12.5px] uppercase text-[#8696a0] shadow">Hoy</span>
             <p className="flex max-w-md items-start gap-1.5 rounded-lg bg-[#182229] px-3 py-1.5 text-center text-[12.5px] leading-snug text-[#ffd279] shadow">
               <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-              <span>Esta empresa usa un servicio seguro de Meta para gestionar este chat. Los mensajes están cifrados de extremo a extremo.</span>
+              <span>Chat oficial de Limón y Sal Viandas. En modo demo el link de pago simula la acreditación para pasar tu pedido a cocina.</span>
             </p>
           </div>
 

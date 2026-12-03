@@ -3,10 +3,15 @@ import type { ChatButton, ChatMessage } from "@/lib/chat-types"
 import { cn } from "@/lib/utils"
 import { ContactCard } from "./contact-card"
 import { LocationCard } from "./location-card"
+import { PaymentCard } from "./payment-card"
 import { RichText } from "./rich-text"
 
 function formatTime(ts: number) {
-  return new Date(ts).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })
+  return new Date(ts).toLocaleTimeString("es-AR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
 }
 
 function DoubleCheck() {
@@ -51,10 +56,16 @@ type MessageBubbleProps = {
 export function MessageBubble({ message, showTail, disabled, onButtonClick }: MessageBubbleProps) {
   const isUser = message.role === "user"
   const bg = isUser ? "#005c4b" : "#202c33"
-  const hasCard = Boolean(message.contactCard || message.locationCard)
+  const hasCard = Boolean(message.contactCard || message.locationCard || message.paymentCard)
 
   return (
-    <div className={cn("flex w-full px-[4%] md:px-[7%]", isUser ? "justify-end" : "justify-start", showTail ? "mt-3" : "mt-0.5")}>
+    <div
+      className={cn(
+        "flex w-full px-[4%] md:px-[7%]",
+        isUser ? "justify-end" : "justify-start",
+        showTail ? "mt-3" : "mt-0.5",
+      )}
+    >
       <div className="flex max-w-[85%] flex-col gap-0.5 sm:max-w-[65%]">
         <div
           className={cn(
@@ -66,9 +77,10 @@ export function MessageBubble({ message, showTail, disabled, onButtonClick }: Me
           {showTail && <BubbleTail side={isUser ? "right" : "left"} color={bg} />}
 
           {hasCard && (
-            <div className="mb-1 flex flex-col gap-1.5">
+            <div className="mb-1.5 flex flex-col gap-1.5">
               {message.contactCard && <ContactCard contact={message.contactCard} />}
               {message.locationCard && <LocationCard location={message.locationCard} />}
+              {message.paymentCard && <PaymentCard payment={message.paymentCard} />}
             </div>
           )}
 
@@ -116,7 +128,7 @@ export function TypingBubble() {
     <div className="mt-3 flex w-full justify-start px-[4%] md:px-[7%]" aria-live="polite">
       <div className="relative rounded-lg rounded-tl-none bg-[#202c33] px-4 py-3">
         <BubbleTail side="left" color="#202c33" />
-        <span className="sr-only">CCI Hormigón Elaborado está escribiendo</span>
+        <span className="sr-only">Limón y Sal Viandas está escribiendo</span>
         <div className="flex items-center gap-1" aria-hidden="true">
           {[0, 150, 300].map((delay) => (
             <span
