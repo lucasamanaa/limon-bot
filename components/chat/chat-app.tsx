@@ -1,0 +1,133 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { Lock } from "lucide-react"
+import type { ChatButton, ChatMessage, TokenUsage } from "@/lib/chat-types"
+import { BusinessInfoSheet } from "./business-info-sheet"
+import { ChatHeader } from "./chat-header"
+import { ChatInput } from "./chat-input"
+import { MessageBubble, TypingBubble } from "./message-bubble"
+import { getSessionId, resetChatSession, resetSessionId, sendChatMessage } from "@/lib/chat-api"
+
+const EMPTY_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0 }
+
+function createWelcomeMessage(): ChatMessage {
+  return {
+    id: crypto.randomUUID(),
+    role: "bot",
+    createdAt: Date.now(),
+    text: "Bienvenido a *CCI Hormigón Elaborado*. Soy el asistente virtual de la empresa, ¿en qué puedo ayudarle hoy?",
+  }
+}
+
+export function ChatApp() {
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [createWelcomeMessage()])
+  const [isTyping, setIsTyping] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const [usage, setUsage] = useState<TokenUsage>(EMPTY_USAGE)
+  const [requestCount, setRequestCount] = useState(0)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const generationRef = useRef(0)
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
+  }, [messages, isTyping])
+
+  const send = async (text: string, buttonId: string | null = null) => {
+    if (isTyping) return
+    const generation = generationRef.current
+    setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "user", text, createdAt: Date.now() }])
+    setIsTyping(true)
+
+    try {
+      const reply = await sendChatMessage({ sessionId: getSessionId(), message: text, buttonId })
+      if (generation !== generationRef.current) return
+      const now = Date.now()
+      const botMessages: ChatMessage[] = reply.messages.length
+        ? reply.messages.map((m, i) => ({ ...m, id: crypto.randomUUID(), role: "bot", createdAt: now + i }))
+        : [{ id: crypto.randomUUID(), role: "bot", createdAt: now, text: "_(Sin respuesta del asistente)_" }]
+      setMessages((prev) => [...prev, ...botMessages])
+      setRequestCount((c) => c + 1)
+      if (reply.usage) {
+        const u = reply.usage
+        setUsage((prev) => ({
+          inputTokens: prev.inputTokens + u.inputTokens,
+          outputTokens: prev.outputTokens + u.outputTokens,
+          totalTokens: prev.totalTokens + u.totalTokens,
+          costUsd: prev.costUsd + u.costUsd,
+        }))
+      }
+    } catch (error) {
+      if (generation !== generationRef.current) return
+      const detail = error instanceof Error ? error.message : "Error desconocido"
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: "bot",
+          createdAt: Date.now(),
+          isError: true,
+          text: `No pudimos conectar con el asistente (${detail}). Verificá que el backend esté disponible e intentá nuevamente.`,
+        },
+      ])
+    } finally {
+      if (generation === generationRef.current) setIsTyping(false)
+    }
+  }
+
+  const handleButton = (button: ChatButton) => send(button.title, button.id)
+
+  const handleReset = () => {
+    const previousSessionId = getSessionId()
+    void resetChatSession(previousSessionId)
+    generationRef.current += 1
+    resetSessionId()
+    setMessages([createWelcomeMessage()])
+    setUsage(EMPTY_USAGE)
+    setRequestCount(0)
+    setIsTyping(false)
+  }
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#0b141a]">
+      <ChatHeader isTyping={isTyping} onOpenInfo={() => setInfoOpen(true)} />
+
+      <main className="relative min-h-0 flex-1">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[url('/chat-doodles.png')] bg-[length:420px_420px] bg-repeat opacity-[0.06]"
+        />
+        <div
+          ref={scrollRef}
+          className="relative h-full overflow-y-auto pb-4 [scrollbar-color:#374045_transparent] [scrollbar-width:thin]"
+          role="log"
+          aria-label="Conversación con CCI Hormigón Elaborado"
+        >
+          <div className="flex flex-col items-center gap-2 px-4 pt-4 pb-2">
+            <span className="rounded-lg bg-[#182229] px-3 py-1.5 text-[12.5px] uppercase text-[#8696a0] shadow">Hoy</span>
+            <p className="flex max-w-md items-start gap-1.5 rounded-lg bg-[#182229] px-3 py-1.5 text-center text-[12.5px] leading-snug text-[#ffd279] shadow">
+              <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+              <span>Esta empresa usa un servicio seguro de Meta para gestionar este chat. Los mensajes están cifrados de extremo a extremo.</span>
+            </p>
+          </div>
+
+          {messages.map((message, i) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              showTail={i === 0 || messages[i - 1].role !== message.role}
+              disabled={isTyping}
+              onButtonClick={handleButton}
+            />
+          ))}
+          {isTyping && <TypingBubble />}
+        </div>
+      </main>
+
+      <ChatInput disabled={isTyping} onSend={(text) => send(text)} onReset={handleReset} />
+
+      <BusinessInfoSheet open={infoOpen} onOpenChange={setInfoOpen} usage={usage} requestCount={requestCount} />
+    </div>
+  )
+}
