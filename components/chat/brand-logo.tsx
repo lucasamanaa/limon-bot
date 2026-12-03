@@ -25,7 +25,7 @@ export function BrandLogo({ variant = "avatar", className, label }: BrandLogoPro
     >
       {!imgError ? (
         <Image
-          src="/limon-avatar.png"
+          src="/logo.webp"
           alt={label ?? "Logo de Limón y Sal Viandas"}
           aria-hidden={label ? undefined : true}
           fill
