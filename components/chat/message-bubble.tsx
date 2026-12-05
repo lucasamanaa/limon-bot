@@ -5,6 +5,7 @@ import { ContactCard } from "./contact-card"
 import { LocationCard } from "./location-card"
 import { PaymentCard } from "./payment-card"
 import { RichText } from "./rich-text"
+import { SpecialOrderCard } from "./special-order-card"
 
 function formatTime(ts: number) {
   return new Date(ts).toLocaleTimeString("es-AR", {
@@ -56,7 +57,12 @@ type MessageBubbleProps = {
 export function MessageBubble({ message, showTail, disabled, onButtonClick }: MessageBubbleProps) {
   const isUser = message.role === "user"
   const bg = isUser ? "#005c4b" : "#202c33"
-  const hasCard = Boolean(message.contactCard || message.locationCard || message.paymentCard)
+  const hasCard = Boolean(
+  message.contactCard ||
+    message.locationCard ||
+    message.paymentCard ||
+    message.specialOrderCard,
+)
 
   return (
     <div
@@ -80,6 +86,7 @@ export function MessageBubble({ message, showTail, disabled, onButtonClick }: Me
             <div className="mb-1.5 flex flex-col gap-1.5">
               {message.contactCard && <ContactCard contact={message.contactCard} />}
               {message.locationCard && <LocationCard location={message.locationCard} />}
+              {message.specialOrderCard && <SpecialOrderCard card={message.specialOrderCard} />}
               {message.paymentCard && <PaymentCard payment={message.paymentCard} />}
             </div>
           )}
@@ -141,4 +148,4 @@ export function TypingBubble() {
       </div>
     </div>
   )
-}
+} 

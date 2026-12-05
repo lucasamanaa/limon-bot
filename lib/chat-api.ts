@@ -1,12 +1,17 @@
 import type {
+  ApprovalStatus,
   BotReply,
+  CalendarReportResponse,
   ChatButton,
   ContactCardData,
+  DailyReportResponse,
   KitchenOrder,
   KitchenStatus,
   LocationCardData,
   OrdersResponse,
   PaymentCardData,
+  PaymentStatus,
+  SpecialOrderCardData,
   TokenUsage,
 } from "@/lib/chat-types"
 
@@ -26,9 +31,9 @@ export const COMPANY = {
   hours: "Modo Demo activo: podés encargar para retirar o con envío en cualquier horario.",
   phoneDisplay: "+54 9 280 400-0000",
   phoneDigits: "5492804000000",
-  address: "España 187",
-  lat: -42.7692,
-  lng: -65.0385,
+  address: "España 187, Puerto Madryn",
+  lat: -42.7686,
+  lng: -65.0369,
 }
 
 export function formatArs(amount: number): string {
@@ -118,7 +123,7 @@ function parseLocationCard(raw: unknown): LocationCardData | undefined {
   }
 }
 
-function parsePaymentCard(raw: unknown): PaymentCardData | undefined {
+export function parsePaymentCard(raw: unknown): PaymentCardData | undefined {
   if (!isRecord(raw)) return undefined
   const orderId = asString(raw.order_id) ?? asString(raw.orderId)
   if (!orderId) return undefined
@@ -127,16 +132,45 @@ function parsePaymentCard(raw: unknown): PaymentCardData | undefined {
   const checkoutPath =
     asString(raw.checkout_path) ?? asString(raw.checkoutPath) ?? `/pago/${orderId}`
   const checkoutUrl = asString(raw.checkout_url) ?? asString(raw.checkoutUrl) ?? checkoutPath
-  const status = raw.payment_status === "paid" ? "paid" : "pending_payment"
+  const rawStatus = asString(raw.payment_status) ?? asString(raw.paymentStatus)
+  const paymentStatus: PaymentStatus =
+    rawStatus === "paid" || rawStatus === "awaiting_approval" || rawStatus === "cancelled"
+      ? rawStatus
+      : "pending_payment"
 
   return {
     orderId,
     orderCode,
     totalArs,
-    paymentStatus: status,
+    paymentStatus,
     checkoutPath,
     checkoutUrl,
     label: asString(raw.label) ?? `Pagar ${formatArs(totalArs)} (Demo)`,
+  }
+}
+
+function parseSpecialOrderCard(raw: unknown): SpecialOrderCardData | undefined {
+  if (!isRecord(raw)) return undefined
+  const orderId = asString(raw.order_id) ?? asString(raw.orderId)
+  if (!orderId) return undefined
+  const orderCode = asString(raw.order_code) ?? asString(raw.orderCode) ?? orderId.slice(0, 6)
+  const rawApproval = asString(raw.approval_status) ?? asString(raw.approvalStatus)
+  const approvalStatus: ApprovalStatus =
+    rawApproval === "approved" ||
+    rawApproval === "rejected" ||
+    rawApproval === "auto_approved"
+      ? rawApproval
+      : "pending_approval"
+
+  return {
+    orderId,
+    orderCode,
+    approvalStatus,
+    description: asString(raw.description) ?? "Pedido personalizado",
+    catalogSubtotalArs: asNumber(raw.catalog_subtotal_ars ?? raw.catalogSubtotalArs),
+    streamPath:
+      asString(raw.stream_path) ?? asString(raw.streamPath) ?? `/api/orders/${orderId}/stream`,
+    adminNote: asString(raw.admin_note) ?? asString(raw.adminNote) ?? null,
   }
 }
 
@@ -187,8 +221,11 @@ function parseMessage(raw: UnknownRecord): BotReply["messages"][number] | null {
   const contactCard = parseContactCard(raw.contact_card)
   const locationCard = parseLocationCard(raw.location_card)
   const paymentCard = parsePaymentCard(raw.payment_card)
-  if (!text && !buttons && !contactCard && !locationCard && !paymentCard) return null
-  return { text, buttons, contactCard, locationCard, paymentCard }
+  const specialOrderCard = parseSpecialOrderCard(raw.special_order_card)
+  if (!text && !buttons && !contactCard && !locationCard && !paymentCard && !specialOrderCard) {
+    return null
+  }
+  return { text, buttons, contactCard, locationCard, paymentCard, specialOrderCard }
 }
 
 export function parseBotReply(data: unknown): BotReply {
@@ -288,6 +325,54 @@ export async function updateOrderKitchenStatus(
   if (!res.ok) throw new Error(`No se pudo actualizar el estado (${res.status})`)
   return res.json()
 }
+
+export async function approveSpecialOrder(
+  orderId: string,
+  specialPriceArs: number,
+  adminNote?: string,
+): Promise<{ status: string; order: KitchenOrder; payment_card: unknown }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/approve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        special_price_ars: specialPriceArs,
+        admin_note: adminNote?.trim() || null,
+      }),
+    },
+  )
+  if (!res.ok) {
+    let detail = `Error al aprobar pedido (${res.status})`
+    try {
+      const body = await res.json()
+      if (body?.detail) detail = String(body.detail)
+    } catch {
+      // ignorar
+    }
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
+export async function rejectSpecialOrder(
+  orderId: string,
+  adminNote?: string,
+): Promise<{ status: string; order: KitchenOrder }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/reject`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        admin_note: adminNote?.trim() || null,
+      }),
+    },
+  )
+  if (!res.ok) throw new Error(`Error al rechazar pedido (${res.status})`)
+  return res.json()
+}
+
 export async function fetchCalendarReport(
   year: number,
   month: number,

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Lock } from "lucide-react"
 import type { ChatButton, ChatMessage, TokenUsage } from "@/lib/chat-types"
 import {
+  API_BASE_URL,
   fetchOrderById,
   formatArs,
   getSessionId,
+  parsePaymentCard,
   PAYMENT_CHANNEL_NAME,
   resetChatSession,
   resetSessionId,
@@ -24,7 +26,7 @@ function createWelcomeMessage(): ChatMessage {
     id: crypto.randomUUID(),
     role: "bot",
     createdAt: Date.now(),
-    text: "¡Hola! 👋 Bienvenido a *Limón y Sal Viandas* (España 187). Soy tu asistente de pedidos.\n\nContamos con dos *Menús del Día*, además de *ensaladas, tartas, sándwiches, pan de molde, cosas dulces y bebidas*. ¿Cómo querés empezar?",
+    text: "¡Hola! 👋 Bienvenido a *Limón y Sal Viandas* (España 187). Soy tu asistente de pedidos.\n\nContamos con dos *Menús del Día*, además de *ensaladas, tartas, sándwiches, pan de molde, cosas dulces y bebidas* (o podés pedir algo personalizado sujeto a revisión de cocina). ¿Cómo querés empezar?",
     buttons: [
       { id: "opt_menu_dia", title: "🍽️ Ver Menú 1 y Menú 2" },
       { id: "opt_ensaladas_tartas", title: "🥗 Ensaladas y Tartas" },
@@ -40,9 +42,12 @@ export function ChatApp() {
   const [infoOpen, setInfoOpen] = useState(false)
   const [usage, setUsage] = useState<TokenUsage>(EMPTY_USAGE)
   const [requestCount, setRequestCount] = useState(0)
+  const [watchingSpecialOrderId, setWatchingSpecialOrderId] = useState<string | null>(null)
+
   const scrollRef = useRef<HTMLDivElement>(null)
   const generationRef = useRef(0)
   const confirmedOrderIdsRef = useRef<Set<string>>(new Set())
+  const resolvedSpecialIdsRef = useRef<Set<string>>(new Set())
   const pendingOrderIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -80,6 +85,105 @@ export function ChatApp() {
     },
     [],
   )
+
+  // Escuchar en tiempo real la decisión de Cristian sobre un pedido personalizado (SSE)
+  useEffect(() => {
+    if (!watchingSpecialOrderId || typeof EventSource === "undefined") return
+
+    const orderId = watchingSpecialOrderId
+    const es = new EventSource(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/stream`)
+
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        if (!data || !data.type) return
+
+        if (data.type === "order_approved" && !resolvedSpecialIdsRef.current.has(orderId)) {
+          resolvedSpecialIdsRef.current.add(orderId)
+          const order = data.order
+          const paymentCard = parsePaymentCard(data.payment_card)
+          const totalArs = Number(order?.total_ars || paymentCard?.totalArs || 0)
+          const adminNote = order?.admin_note ? `\n\n💬 *Nota de cocina:* ${order.admin_note}` : ""
+
+          if (paymentCard) {
+            pendingOrderIdRef.current = paymentCard.orderId
+          }
+
+          setMessages((prev) => {
+            const updated = prev.map((msg) =>
+              msg.specialOrderCard && msg.specialOrderCard.orderId === orderId
+                ? {
+                    ...msg,
+                    specialOrderCard: {
+                      ...msg.specialOrderCard,
+                      approvalStatus: "approved" as const,
+                      adminNote: order?.admin_note ?? null,
+                      finalTotalArs: totalArs,
+                    },
+                  }
+                : msg,
+            )
+            return [
+              ...updated,
+              {
+                id: crypto.randomUUID(),
+                role: "bot",
+                createdAt: Date.now(),
+                text: `🎉 *¡Buenas noticias!* Cristian aprobó tu pedido personalizado *${order?.order_code || ""}* por un total de *${formatArs(totalArs)}*.${adminNote}\n\nTocá el botón de arriba para completar el pago y pasarlo a cocina.`,
+                paymentCard,
+              },
+            ]
+          })
+
+          setWatchingSpecialOrderId(null)
+          es.close()
+        } else if (data.type === "order_rejected" && !resolvedSpecialIdsRef.current.has(orderId)) {
+          resolvedSpecialIdsRef.current.add(orderId)
+          const order = data.order
+          const reason =
+            order?.admin_note || "Por el momento cocina no puede preparar este pedido especial."
+
+          setMessages((prev) => {
+            const updated = prev.map((msg) =>
+              msg.specialOrderCard && msg.specialOrderCard.orderId === orderId
+                ? {
+                    ...msg,
+                    specialOrderCard: {
+                      ...msg.specialOrderCard,
+                      approvalStatus: "rejected" as const,
+                      adminNote: reason,
+                    },
+                  }
+                : msg,
+            )
+            return [
+              ...updated,
+              {
+                id: crypto.randomUUID(),
+                role: "bot",
+                createdAt: Date.now(),
+                text: `😔 Cristian revisó tu pedido personalizado *${order?.order_code || ""}* y lamentablemente no podemos tomarlo hoy.\n\n*Motivo:* ${reason}\n\n¿Querés que te muestre los Menús del Día o nuestras opciones fijas?`,
+                buttons: [
+                  { id: "opt_menu_dia", title: "🍽️ Ver Menú 1 y Menú 2" },
+                  { id: "opt_ensaladas_tartas", title: "🥗 Ensaladas y Tartas" },
+                  { id: "opt_sandwiches_dulces", title: "🥪 Sándwiches y Dulces" },
+                ],
+              },
+            ]
+          })
+
+          setWatchingSpecialOrderId(null)
+          es.close()
+        }
+      } catch {
+        // Ignorar eventos no-JSON o keep-alive
+      }
+    }
+
+    return () => {
+      es.close()
+    }
+  }, [watchingSpecialOrderId])
 
   // Corroborar pago por BroadcastChannel, storage y al volver a la pestaña del chat
   useEffect(() => {
@@ -148,10 +252,12 @@ export function ChatApp() {
         ? reply.messages.map((m, i) => ({ ...m, id: crypto.randomUUID(), role: "bot", createdAt: now + i }))
         : [{ id: crypto.randomUUID(), role: "bot", createdAt: now, text: "_(Sin respuesta del asistente)_" }]
 
-      // Guardar referencia al último pedido pendiente para corroborarlo al volver de la pestaña de pago
       for (const m of botMessages) {
         if (m.paymentCard && m.paymentCard.paymentStatus === "pending_payment") {
           pendingOrderIdRef.current = m.paymentCard.orderId
+        }
+        if (m.specialOrderCard && m.specialOrderCard.approvalStatus === "pending_approval") {
+          setWatchingSpecialOrderId(m.specialOrderCard.orderId)
         }
       }
 
@@ -191,7 +297,9 @@ export function ChatApp() {
     void resetChatSession(previousSessionId)
     generationRef.current += 1
     confirmedOrderIdsRef.current.clear()
+    resolvedSpecialIdsRef.current.clear()
     pendingOrderIdRef.current = null
+    setWatchingSpecialOrderId(null)
     resetSessionId()
     setMessages([createWelcomeMessage()])
     setUsage(EMPTY_USAGE)

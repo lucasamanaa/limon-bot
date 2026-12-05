@@ -17,14 +17,28 @@ export type LocationCardData = {
   lng: number
 }
 
+export type PaymentStatus = "awaiting_approval" | "pending_payment" | "paid" | "cancelled"
+export type ApprovalStatus = "auto_approved" | "pending_approval" | "approved" | "rejected"
+
 export type PaymentCardData = {
   orderId: string
   orderCode: string
   totalArs: number
-  paymentStatus: "pending_payment" | "paid"
+  paymentStatus: PaymentStatus
   checkoutPath: string
   checkoutUrl: string
   label: string
+}
+
+export type SpecialOrderCardData = {
+  orderId: string
+  orderCode: string
+  approvalStatus: ApprovalStatus
+  description: string
+  catalogSubtotalArs: number
+  streamPath: string
+  adminNote?: string | null
+  finalTotalArs?: number
 }
 
 export type ChatMessage = {
@@ -36,6 +50,7 @@ export type ChatMessage = {
   contactCard?: ContactCardData
   locationCard?: LocationCardData
   paymentCard?: PaymentCardData
+  specialOrderCard?: SpecialOrderCardData
   isError?: boolean
 }
 
@@ -51,7 +66,13 @@ export type BotReply = {
   usage: TokenUsage | null
 }
 
-export type KitchenStatus = "pendiente" | "en_preparacion" | "listo" | "entregado"
+export type KitchenStatus =
+  | "pendiente_aprobacion"
+  | "pendiente"
+  | "en_preparacion"
+  | "listo"
+  | "entregado"
+  | "rechazado"
 
 export type KitchenOrderItem = {
   product_id: string
@@ -72,12 +93,18 @@ export type KitchenOrder = {
   client_name: string
   client_phone: string
   items: KitchenOrderItem[]
+  is_special_order?: boolean
+  special_order_description?: string
+  special_price_ars?: number | null
+  catalog_subtotal_ars?: number
+  approval_status?: ApprovalStatus
+  admin_note?: string | null
   allergy_notes: string
   delivery_mode: "retiro" | "envio"
   delivery_address: string
   scheduled_time: string
   total_ars: number
-  payment_status: "pending_payment" | "paid"
+  payment_status: PaymentStatus
   kitchen_status: KitchenStatus
 }
 
@@ -91,6 +118,7 @@ export type ProductionSummaryItem = {
 export type OrdersResponse = {
   total: number
   production_summary: ProductionSummaryItem[]
+  pending_special_orders: KitchenOrder[]
   orders: KitchenOrder[]
 }
 
