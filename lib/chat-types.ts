@@ -93,3 +93,56 @@ export type OrdersResponse = {
   production_summary: ProductionSummaryItem[]
   orders: KitchenOrder[]
 }
+
+export type CalendarDayMetric = {
+  date: string
+  day: number
+  orders_count: number
+  unpaid_count: number
+  rejected_count: number
+  total_revenue_ars: number
+  total_units: number
+  delivery_count: number
+  pickup_count: number
+  special_orders_count: number
+}
+
+export type CalendarReportResponse = {
+  year: number
+  month: number
+  summary: {
+    total_orders: number
+    total_revenue_ars: number
+    total_units: number
+    delivery_count: number
+    pickup_count: number
+    special_orders_count: number
+    active_days: number
+    avg_orders_per_active_day: number
+    avg_ticket_ars: number
+  }
+  days: CalendarDayMetric[]
+}
+
+export type DailyReportResponse = {
+  date: string
+  summary: {
+    total_orders: number
+    unpaid_orders: number
+    rejected_orders: number
+    total_revenue_ars: number
+    avg_ticket_ars: number
+    total_units: number
+    delivery_count: number
+    pickup_count: number
+    special_orders_count: number
+  }
+  items_breakdown: {
+    product_id: string
+    product_name: string
+    category: string
+    quantity: number
+    revenue_ars: number
+  }[]
+  orders: KitchenOrder[]
+}

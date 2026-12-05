@@ -288,3 +288,23 @@ export async function updateOrderKitchenStatus(
   if (!res.ok) throw new Error(`No se pudo actualizar el estado (${res.status})`)
   return res.json()
 }
+export async function fetchCalendarReport(
+  year: number,
+  month: number,
+): Promise<CalendarReportResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/reports/calendar?year=${year}&month=${month}`,
+    { cache: "no-store" },
+  )
+  if (!res.ok) throw new Error(`Error cargando calendario (${res.status})`)
+  return res.json()
+}
+
+export async function fetchDailyReport(date: string): Promise<DailyReportResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/reports/daily?date=${encodeURIComponent(date)}`,
+    { cache: "no-store" },
+  )
+  if (!res.ok) throw new Error(`Error cargando reporte diario (${res.status})`)
+  return res.json()
+}
