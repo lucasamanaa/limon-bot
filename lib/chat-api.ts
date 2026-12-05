@@ -221,7 +221,14 @@ export async function sendChatMessage(params: {
     }),
   })
   if (!res.ok) {
-    throw new Error(`El servidor respondió ${res.status}`)
+    let detail = `El servidor respondió ${res.status}`
+    try {
+      const errBody = await res.json()
+      if (errBody?.detail) detail = `${res.status}: ${errBody.detail}`
+    } catch {
+      // mantener mensaje por defecto
+    }
+    throw new Error(detail)
   }
   return parseBotReply(await res.json())
 }

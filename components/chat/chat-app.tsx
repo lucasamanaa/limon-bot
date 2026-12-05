@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Lock } from "lucide-react"
 import type { ChatButton, ChatMessage, TokenUsage } from "@/lib/chat-types"
 import {
+  fetchOrderById,
   formatArs,
   getSessionId,
   PAYMENT_CHANNEL_NAME,
@@ -41,33 +42,97 @@ export function ChatApp() {
   const [requestCount, setRequestCount] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const generationRef = useRef(0)
+  const confirmedOrderIdsRef = useRef<Set<string>>(new Set())
+  const pendingOrderIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [messages, isTyping])
 
-  // Escuchar confirmación de pago desde la pestaña /pago/[orderId]
+  const markOrderPaidInChat = useCallback(
+    (orderId: string, orderCode: string, totalArs: number) => {
+      if (confirmedOrderIdsRef.current.has(orderId)) return
+      confirmedOrderIdsRef.current.add(orderId)
+      if (pendingOrderIdRef.current === orderId) {
+        pendingOrderIdRef.current = null
+      }
+
+      setMessages((prev) => {
+        const updated = prev.map((msg) =>
+          msg.paymentCard && msg.paymentCard.orderId === orderId
+            ? {
+                ...msg,
+                paymentCard: { ...msg.paymentCard, paymentStatus: "paid" as const },
+              }
+            : msg,
+        )
+        return [
+          ...updated,
+          {
+            id: crypto.randomUUID(),
+            role: "bot",
+            createdAt: Date.now(),
+            text: `✅ *¡Pago corroborado!* Confirmamos tu pedido *${orderCode}* por *${formatArs(totalArs)}*.\n\nYa ingresó a nuestra cocina para prepararlo. Si necesitás consultar el estado más tarde o encargar algo más, escribime por acá.`,
+          },
+        ]
+      })
+    },
+    [],
+  )
+
+  // Corroborar pago por BroadcastChannel, storage y al volver a la pestaña del chat
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return
-    const channel = new BroadcastChannel(PAYMENT_CHANNEL_NAME)
-    channel.onmessage = (event) => {
-      const payload = event.data
+    const checkPendingAgainstBackend = async () => {
+      const orderId = pendingOrderIdRef.current
+      if (!orderId || confirmedOrderIdsRef.current.has(orderId)) return
+      try {
+        const order = await fetchOrderById(orderId)
+        if (order.payment_status === "paid") {
+          markOrderPaidInChat(order.order_id, order.order_code, order.total_ars)
+        }
+      } catch {
+        // Ignorar errores transitorios
+      }
+    }
+
+    const handlePayload = (payload: any) => {
       if (!payload || payload.type !== "PAYMENT_CONFIRMED") return
       if (payload.sessionId && payload.sessionId !== getSessionId()) return
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "bot",
-          createdAt: Date.now(),
-          text: `✅ *¡Pago acreditado!* Confirmamos tu pedido *${payload.orderCode}* por *${formatArs(payload.totalArs)}*.\n\nYa ingresó a nuestra cocina para prepararlo. Si necesitás consultar el estado más tarde o encargar algo más, escribime por acá.`,
-        },
-      ])
+      markOrderPaidInChat(payload.orderId, payload.orderCode, payload.totalArs)
     }
-    return () => channel.close()
-  }, [])
+
+    let channel: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(PAYMENT_CHANNEL_NAME)
+      channel.onmessage = (event) => handlePayload(event.data)
+    }
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== "limon-y-sal-last-paid" || !e.newValue) return
+      try {
+        handlePayload(JSON.parse(e.newValue))
+      } catch {
+        // Ignorar JSON inválido
+      }
+    }
+
+    const onFocus = () => void checkPendingAgainstBackend()
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void checkPendingAgainstBackend()
+    }
+
+    window.addEventListener("storage", onStorage)
+    window.addEventListener("focus", onFocus)
+    document.addEventListener("visibilitychange", onVisibility)
+
+    return () => {
+      channel?.close()
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("focus", onFocus)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [markOrderPaidInChat])
 
   const send = async (text: string, buttonId: string | null = null) => {
     if (isTyping) return
@@ -82,6 +147,14 @@ export function ChatApp() {
       const botMessages: ChatMessage[] = reply.messages.length
         ? reply.messages.map((m, i) => ({ ...m, id: crypto.randomUUID(), role: "bot", createdAt: now + i }))
         : [{ id: crypto.randomUUID(), role: "bot", createdAt: now, text: "_(Sin respuesta del asistente)_" }]
+
+      // Guardar referencia al último pedido pendiente para corroborarlo al volver de la pestaña de pago
+      for (const m of botMessages) {
+        if (m.paymentCard && m.paymentCard.paymentStatus === "pending_payment") {
+          pendingOrderIdRef.current = m.paymentCard.orderId
+        }
+      }
+
       setMessages((prev) => [...prev, ...botMessages])
       setRequestCount((c) => c + 1)
       if (reply.usage) {
@@ -117,6 +190,8 @@ export function ChatApp() {
     const previousSessionId = getSessionId()
     void resetChatSession(previousSessionId)
     generationRef.current += 1
+    confirmedOrderIdsRef.current.clear()
+    pendingOrderIdRef.current = null
     resetSessionId()
     setMessages([createWelcomeMessage()])
     setUsage(EMPTY_USAGE)
